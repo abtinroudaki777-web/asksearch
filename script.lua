@@ -1386,8 +1386,8 @@ local Window = Library:CreateWindow({
     UnlockMouseWhileOpen = false,
     -- Use the normal Roblox cursor instead of Obsidian's custom cursor.
     ShowCustomCursor = false,
-    -- Press RightControl to hide/show the window.
-    ToggleKeybind = Enum.KeyCode.RightControl,
+    -- Use the custom K handler below so the GUI can always be reopened.
+    ToggleKeybind = Enum.KeyCode.Unknown,
 })
 
 local Tabs = {}
@@ -1966,17 +1966,44 @@ CG:AddLabel("<font color='#FFA500'>(Ali)zeja</font> Main script, Huge inspiratio
 local DG = Tabs.Credits:AddRightGroupbox("Developers")
 DG:AddLabel("<font color='#AA55FF'>Java (.html4)</font> Main Developer")
 
+local guiVisible = true
+local mouseIconBeforeFix = UserInputService.MouseIconEnabled
+
+-- Keep the Roblox cursor visibility in sync with the game's mouse-lock state.
+-- This does not change MouseBehavior; it only hides the icon while locked.
+local mouseCursorSync = RunService.RenderStepped:Connect(function()
+    local locked = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+    UserInputService.MouseIconEnabled = not locked
+end)
+table.insert(scriptConnections, mouseCursorSync)
+
 local DBG = Tabs.Debug:AddLeftGroupbox("Debug Actions")
 DBG:AddButton({Text = "Hide GUI", Func = function()
     Library:Toggle(false)
+    guiVisible = false
 end})
-DBG:AddLabel("Press RightControl to show or hide the GUI again.")
+DBG:AddLabel("Press K to show or hide the GUI.")
+
+-- Independent toggle handler: works even after the window has been hidden.
+local guiToggleConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or input.KeyCode ~= Enum.KeyCode.K then
+        return
+    end
+
+    guiVisible = not guiVisible
+    Library:Toggle(guiVisible)
+end)
+table.insert(scriptConnections, guiToggleConnection)
+
 DBG:AddButton({Text = "Log Select Attributes", Func = function() logSelectAttributes(); Library:Notify("Logged attributes.", 3) end})
 DBG:AddButton({Text = "Unload GUI", Func = function()
     if _G.NullGui_Cleanup and type(_G.NullGui_Cleanup) == "function" then pcall(_G.NullGui_Cleanup) end
     if velocityPart and velocityPart.Parent then pcall(function() velocityPart:Destroy() end) end
     if protectionFolder and protectionFolder.Parent then pcall(function() protectionFolder:Destroy() end) end
     if Library and type(Library.Unload) == "function" then pcall(function() Library:Unload() end) end
+    pcall(function()
+        UserInputService.MouseIconEnabled = mouseIconBeforeFix
+    end)
 end})
 local DIB = Tabs.Debug:AddRightGroupbox("Session State")
 local lvlLbl = DIB:AddLabel("Current Level: N/A")
