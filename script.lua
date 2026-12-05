@@ -1386,8 +1386,8 @@ local Window = Library:CreateWindow({
     UnlockMouseWhileOpen = false,
     -- Use the normal Roblox cursor instead of Obsidian's custom cursor.
     ShowCustomCursor = false,
-    -- Use the custom K handler below so the GUI can always be reopened.
-    ToggleKeybind = Enum.KeyCode.Unknown,
+    -- Use K as the GUI toggle; never use Unknown (mouse inputs can match it).
+    ToggleKeybind = Enum.KeyCode.K,
 })
 
 local Tabs = {}
@@ -1984,16 +1984,7 @@ DBG:AddButton({Text = "Hide GUI", Func = function()
 end})
 DBG:AddLabel("Press K to show or hide the GUI.")
 
--- Independent toggle handler: works even after the window has been hidden.
-local guiToggleConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed or input.KeyCode ~= Enum.KeyCode.K then
-        return
-    end
-
-    guiVisible = not guiVisible
-    Library:Toggle(guiVisible)
-end)
-table.insert(scriptConnections, guiToggleConnection)
+-- Obsidian handles the K toggle through the Window ToggleKeybind setting above.
 
 DBG:AddButton({Text = "Log Select Attributes", Func = function() logSelectAttributes(); Library:Notify("Logged attributes.", 3) end})
 DBG:AddButton({Text = "Unload GUI", Func = function()
