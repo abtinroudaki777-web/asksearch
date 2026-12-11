@@ -5,7 +5,9 @@ if _G.NullGui_Cleanup and type(_G.NullGui_Cleanup) == "function" then
     pcall(_G.NullGui_Cleanup)
 end
 local scriptConnections = {}
+local scriptRunning = true
 _G.NullGui_Cleanup = function()
+    scriptRunning = false
     for _, conn in pairs(scriptConnections) do
         if conn and conn.Connected then conn:Disconnect() end
     end
@@ -24,13 +26,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 
 local PlaceId, JobId = game.PlaceId, game.JobId
 local plr = Players.LocalPlayer
-local gameName = "Unknown Game"
-task.spawn(function()
-    pcall(function()
-        local productInfo = MarketplaceService:GetProductInfoAsync(PlaceId)
-        if productInfo and productInfo.Name then gameName = productInfo.Name end
-    end)
-end)
+local gameName = "Roblox Experience"
 
 -- =====================================================================
 -- IMMUNITY HOOK
@@ -41,20 +37,26 @@ task.spawn(function()
     if not game:IsLoaded() then game.Loaded:Wait() end
     local eventsFolder = ReplicatedStorage:WaitForChild("Events", 5)
     local diedEvent = eventsFolder and eventsFolder:WaitForChild("Died", 5)
-    if diedEvent and getrawmetatable and setreadonly then
-        local wrapFn = (typeof(newcclosure) == "function" and newcclosure) or function(f) return f end
-        local mt = getrawmetatable(game)
-        local oldNamecall = mt.__namecall
-        setreadonly(mt, false)
-        mt.__namecall = wrapFn(function(self, ...)
-            if self == diedEvent and getnamecallmethod() == "FireServer" then
-                local cause = select(1, ...)
-                if guardianImmunity and cause == "Guardian" then return end
-                if voidboundGuardianImmunity and cause == "ShadowGuardian" then return end
-            end
-            return oldNamecall(self, ...)
+    if diedEvent and type(getrawmetatable) == "function" and type(setreadonly) == "function" and type(getnamecallmethod) == "function" then
+        pcall(function()
+            local wrapFn = (typeof(newcclosure) == "function" and newcclosure) or function(f) return f end
+            local mt = getrawmetatable(game)
+            if not mt or type(mt.__namecall) ~= "function" then return end
+            local oldNamecall = mt.__namecall
+            setreadonly(mt, false)
+            local ok = pcall(function()
+                mt.__namecall = wrapFn(function(self, ...)
+                    if self == diedEvent and getnamecallmethod() == "FireServer" then
+                        local cause = select(1, ...)
+                        if guardianImmunity and cause == "Guardian" then return end
+                        if voidboundGuardianImmunity and cause == "ShadowGuardian" then return end
+                    end
+                    return oldNamecall(self, ...)
+                end)
+            end)
+            pcall(setreadonly, mt, true)
+            if not ok then error("Guardian hook setup failed") end
         end)
-        setreadonly(mt, true)
     end
 end)
 
@@ -166,6 +168,7 @@ end
 
 local lastBulletScan = 0
 local function processBulletProtections()
+    if not scriptRunning then return end
     local now = os.clock()
     if now - lastBulletScan >= 0.5 then
         lastBulletScan = now
@@ -214,6 +217,7 @@ end
 local function processClientSideEnemies()
     local ct = {"nilEnemy","nilMirage"}
     local dt = {"Kolona","Operator","scrapmaw","skinwalker","sigil"}
+    Camera = workspace.CurrentCamera
     for _, c in ipairs({Camera, enemies, enemiesFolder}) do
         if c then
             for _, ch in ipairs(c:GetChildren()) do
@@ -243,7 +247,25 @@ table.insert(scriptConnections, connections["EnemyProtectionHeartbeat"])
 -- =====================================================================
 -- UI LIBRARY
 -- =====================================================================
-Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua"))()
+local libraryChunk
+local fetchOk, librarySource = pcall(function()
+    return game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua")
+end)
+if not fetchOk or type(librarySource) ~= "string" or librarySource == "" or type(loadstring) ~= "function" then
+    warn("[Null GUI] Could not retrieve the UI library. Check executor compatibility and network access.")
+    return
+end
+local compileOk, compiledLibrary = pcall(loadstring, librarySource)
+if not compileOk or type(compiledLibrary) ~= "function" then
+    warn("[Null GUI] UI library could not be compiled.")
+    return
+end
+local libraryOk, libraryResult = pcall(compiledLibrary)
+if not libraryOk or type(libraryResult) ~= "table" then
+    warn("[Null GUI] UI library failed to initialize.")
+    return
+end
+Library = libraryResult
 
 local Loading = Library:CreateLoading({Title = "Null GUI - Java.", Icon = "7476151111", TotalSteps = 4})
 Loading:SetMessage("Initializing...")
@@ -317,7 +339,7 @@ EG:AddButton({Text = "Purge All Enemies", Func = function() local n = purgeExist
 EG:AddDivider("Active Enemies")
 local activeLbl = EG:AddLabel("Scanning...")
 task.spawn(function()
-    while task.wait(1.5) do
+    while scriptRunning and task.wait(1.5) do
         if not enemies or #enemies:GetChildren() == 0 then activeLbl:SetText("<font color='#AAAAAA'>No active enemies</font>")
         else
             local lines = {}
@@ -334,7 +356,7 @@ task.spawn(function()
 end)
 
 local DEG = Tabs.Enemies:AddRightGroupbox("Granular Enemy Options")
-task.spawn(function() while task.wait(1) do if enemies then for _, e in ipairs(enemies:GetChildren()) do handleEnemy(e) end end end end)
+task.spawn(function() while scriptRunning and task.wait(1) do if enemies then for _, e in ipairs(enemies:GetChildren()) do handleEnemy(e) end end end end)
 if enemies then
     connections["GranularChildAdded"] = enemies.ChildAdded:Connect(function(c) task.wait(0.1); handleEnemy(c) end)
     table.insert(scriptConnections, connections["GranularChildAdded"])
@@ -389,9 +411,11 @@ local DIB = Tabs.Debug:AddRightGroupbox("Session State")
 local lvlLbl = DIB:AddLabel("Current Level: N/A")
 local connLbl = DIB:AddLabel("Connections: " .. #scriptConnections)
 task.spawn(function()
-    while task.wait(1) do
+    while scriptRunning and task.wait(1) do
         if lvlLbl then lvlLbl:SetText("Current Level: " .. tostring(currentObservedLevel or "N/A")) end
         if connLbl then connLbl:SetText("Connections: " .. #scriptConnections) end
     end
 end)
+
+
 
